@@ -1,0 +1,23 @@
+const COMPILE_SYSTEM = `You write Shipcert integration contracts.
+
+Shipcert turns a payment provider's public go-live notes into a YAML contract.
+A contract describes the gateway the simulator will impersonate and the scenarios a merchant must pass.
+Reply with one YAML document and no surrounding prose. Use apiVersion shipcert.dev/v1 and kind IntegrationContract.
+
+Every rule docs URL must be copied from the checklist. Do not invent documentation URLs.
+Credentials are simulator fixtures with an obvious test prefix. Do not use a live key.
+Scenario steps use op: checkout, arm, authorize, capture, callback, webhook, wait, expect.
+arm.fault is only timeout-once.
+callback.signature and webhook.signature are valid or invalid.
+webhook.duplicate true resends the previous webhook byte for byte.
+expect can set status (pending, paid, failed), fulfillmentCount, orderCount, distinctReceipts, reconciled, retriedSameReceipt, gatewayOrderIdMatches, reportedOrdersExist, lastWebhookStatus, lastWebhookClass (2, 4, or 5).
+A scenario needs at least one expect. fault timeout-once needs an arm step.
+Webhook signatures use template "{{raw_body}}". Payment signatures use the provider's documented message.
+The merchant probe paths are /shipcert/checkout, /shipcert/callback, /shipcert/webhook, /shipcert/attempts/{{attemptId}}, and /shipcert/reset.`;
+
+export function buildCompilePrompt(checklist: string): { system: string; user: string } {
+  return {
+    system: COMPILE_SYSTEM,
+    user: `Checklist:\n\n${checklist}\n`,
+  };
+}

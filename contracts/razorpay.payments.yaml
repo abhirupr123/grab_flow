@@ -1,0 +1,338 @@
+# Hand-written from Razorpay's public docs. This file is the reviewed contract.
+# `shipcert compile` can draft one of these from a checklist; it is not the source of this file.
+#
+# credentials are simulator fixtures. They are not a Razorpay account.
+# The runner never calls documentedBaseUrl. Merchant traffic goes to the local simulator.
+
+apiVersion: shipcert.dev/v1
+kind: IntegrationContract
+metadata:
+  id: razorpay.payments
+  provider: razorpay
+  version: "2024-06"
+  title: Razorpay Orders and Payments go-live
+  summary: >
+    Six go-live rules for Razorpay Orders and standard checkout: unique receipts,
+    an idempotent retry when order creation times out, checkout and webhook
+    signature checks, not treating an authorized payment as captured, and
+    idempotent handling of duplicate or out-of-order webhooks.
+
+docs:
+  - title: Create an Order
+    url: https://razorpay.com/docs/api/orders/create/
+  - title: Fetch an Order With ID
+    url: https://razorpay.com/docs/api/orders/fetch-with-id/
+  - title: Fetch a Payment With ID
+    url: https://razorpay.com/docs/api/payments/fetch-with-id/
+  - title: Handle API errors
+    url: https://razorpay.com/docs/api/error-handling/
+  - title: Standard Checkout
+    url: https://razorpay.com/docs/developer-tools/integrations/standard-checkout/
+  - title: Integration steps
+    url: https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/
+  - title: Validate and test webhooks
+    url: https://razorpay.com/docs/webhooks/validate-test/
+  - title: Webhook best practices
+    url: https://razorpay.com/docs/webhooks/best-practices/
+  - title: Replay webhook events
+    url: https://razorpay.com/docs/webhooks/replay-events/
+  - title: Retries and idempotency
+    url: https://razorpay.com/docs/payments/payment-gateway/s2s-integration/test-s2s/best-practices/retries-and-idempotency/
+  - title: Security best practices
+    url: https://razorpay.com/docs/payments/payment-gateway/s2s-integration/test-s2s/best-practices/security/
+
+credentials:
+  keyId: rzp_test_shipcert
+  keySecret: shipcert_test_key_secret
+  webhookSecret: shipcert_test_webhook_secret
+
+defaults:
+  amount: 50000
+  currency: INR
+  method: upi
+
+gateway:
+  documentedBaseUrl: https://api.razorpay.com
+  # Razorpay's public error pages describe authentication failure as HTTP 4xx.
+  # This simulator answers 401 so a client that treats any non-2xx as failure is aligned with either page.
+  auth:
+    type: http-basic
+    failureStatus: 401
+  signatures:
+    payment:
+      algorithm: hmac-sha256
+      encoding: hex
+      template: "{{order_id}}|{{payment_id}}"
+      secret: keySecret
+    webhook:
+      algorithm: hmac-sha256
+      encoding: hex
+      template: "{{raw_body}}"
+      secret: webhookSecret
+      signatureHeader: X-Razorpay-Signature
+      eventIdHeader: x-razorpay-event-id
+  # Checkout callback field names. The signature is the payment signature above.
+  callback:
+    orderId: razorpay_order_id
+    paymentId: razorpay_payment_id
+    signature: razorpay_signature
+  routes:
+    createOrder:
+      method: POST
+      path: /v1/orders
+    fetchOrder:
+      method: GET
+      path: /v1/orders/{{order_id}}
+    fetchPayment:
+      method: GET
+      path: /v1/payments/{{payment_id}}
+  fields:
+    receipt: receipt
+    # BP-07: with unique_receipt true, a retry of the same receipt returns the original order.
+    # Without it, the orders API documents a 400 for a duplicate receipt.
+    uniqueReceipt: unique_receipt
+    amount: amount
+    currency: currency
+    notes: notes
+  ids:
+    order: order_
+    payment: pay_
+    event: evt_
+  limits:
+    receiptMaxLength: 40
+    minAmount: 100
+  status:
+    orderCreated: created
+    orderAttempted: attempted
+    orderPaid: paid
+    paymentAuthorized: authorized
+    paymentCaptured: captured
+  events:
+    payment.authorized:
+      paymentStatus: authorized
+      captured: false
+    payment.captured:
+      paymentStatus: captured
+      captured: true
+    payment.failed:
+      paymentStatus: failed
+      captured: false
+  # A placeholder that is the entire scalar keeps its runtime type.
+  templates:
+    order:
+      id: "{{order_id}}"
+      entity: order
+      amount: "{{amount}}"
+      amount_paid: "{{amount_paid}}"
+      amount_due: "{{amount_due}}"
+      currency: "{{currency}}"
+      receipt: "{{receipt}}"
+      status: "{{order_status}}"
+      attempts: "{{attempts}}"
+      notes: "{{notes}}"
+      created_at: "{{created_at}}"
+      offer_id: null
+    payment:
+      id: "{{payment_id}}"
+      entity: payment
+      amount: "{{amount}}"
+      currency: "{{currency}}"
+      status: "{{payment_status}}"
+      order_id: "{{order_id}}"
+      international: false
+      method: "{{method}}"
+      amount_refunded: 0
+      refund_status: null
+      captured: "{{captured}}"
+      email: "customer@example.com"
+      contact: "+910000000000"
+      error_code: null
+      error_description: null
+      created_at: "{{created_at}}"
+    webhook:
+      entity: event
+      account_id: acc_shipcert_demo
+      event: "{{event}}"
+      contains:
+        - payment
+      payload:
+        payment:
+          entity: "{{payment}}"
+      created_at: "{{created_at}}"
+
+merchantProbe:
+  checkout: /shipcert/checkout
+  callback: /shipcert/callback
+  webhook: /shipcert/webhook
+  attempt: /shipcert/attempts/{{attemptId}}
+  reset: /shipcert/reset
+
+rules:
+  - id: receipt.unique
+    title: Use a unique receipt for every purchase attempt
+    description: >
+      Order creation treats receipt as the merchant's reference and requires it to be
+      unique, at most 40 characters. Two checkouts must therefore create two orders.
+    severity: high
+    docs:
+      - https://razorpay.com/docs/api/orders/create/
+    scenario:
+      fault: none
+      steps:
+        - op: checkout
+        - op: checkout
+        - op: expect
+          orderCount: 2
+          distinctReceipts: 2
+          reportedOrdersExist: true
+
+  - id: order.timeout-idempotent
+    title: Retry a timed-out order create with the same receipt
+    description: >
+      Razorpay scenario BP-07 drops the create-order response and asks the merchant to
+      retry with the same receipt and unique_receipt true. The retry must return the
+      original order. A new receipt would be a second order for one purchase.
+      Sending the same receipt without unique_receipt is the 400 duplicate-receipt path,
+      not the idempotent replay.
+    severity: critical
+    docs:
+      - https://razorpay.com/docs/payments/payment-gateway/s2s-integration/test-s2s/best-practices/retries-and-idempotency/
+      - https://razorpay.com/docs/api/error-handling/
+    scenario:
+      fault: timeout-once
+      steps:
+        - op: arm
+          fault: timeout-once
+        - op: checkout
+        - op: expect
+          status: pending
+          fulfillmentCount: 0
+          orderCount: 1
+          distinctReceipts: 1
+          retriedSameReceipt: true
+          gatewayOrderIdMatches: true
+          reportedOrdersExist: true
+
+  - id: callback.signature
+    title: Verify the checkout signature before fulfilling
+    description: >
+      Checkout returns razorpay_order_id, razorpay_payment_id, and razorpay_signature
+      to the browser. The signature is HMAC-SHA256 of order_id + "|" + payment_id
+      using the key secret. A tampered callback must not fulfill the order.
+      Verify with the order id stored when the order was created.
+    severity: critical
+    docs:
+      - https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/
+      - https://razorpay.com/docs/payments/payment-gateway/s2s-integration/test-s2s/best-practices/security/
+    scenario:
+      fault: bad-signature
+      steps:
+        - op: checkout
+        - op: authorize
+        - op: capture
+        - op: callback
+          signature: invalid
+        - op: expect
+          status: pending
+          fulfillmentCount: 0
+        - op: callback
+          signature: valid
+        - op: expect
+          status: paid
+          fulfillmentCount: 1
+
+  - id: payment.reconcile-pending
+    title: Do not fulfill an authorized payment from the redirect alone
+    description: >
+      authorized means funds are held, not that the payment is captured. The browser
+      redirect can arrive while the payment is still authorized. Fulfill only after
+      GET /v1/payments/:id (or the order) reports captured, or a signed payment.captured
+      webhook arrives. This scenario holds capture, sends a valid redirect, and then
+      captures.
+    severity: critical
+    docs:
+      - https://razorpay.com/docs/developer-tools/integrations/standard-checkout/
+      - https://razorpay.com/docs/api/payments/fetch-with-id/
+      - https://razorpay.com/docs/webhooks/best-practices/
+    scenario:
+      fault: delay-capture
+      steps:
+        - op: checkout
+        - op: authorize
+          method: upi
+        - op: callback
+          signature: valid
+        - op: expect
+          status: pending
+          fulfillmentCount: 0
+          reconciled: true
+        - op: capture
+        - op: wait
+          untilStatus: paid
+          timeoutMs: 3000
+        - op: expect
+          status: paid
+          fulfillmentCount: 1
+
+  - id: webhook.signature
+    title: Reject a webhook whose signature does not match the raw body
+    description: >
+      X-Razorpay-Signature is HMAC-SHA256 of the raw request body with the webhook
+      secret. Verify those bytes before parsing. A body that parses as payment.captured
+      but carries a bad signature must not fulfill the order, and the endpoint must
+      not answer 2xx.
+    severity: critical
+    docs:
+      - https://razorpay.com/docs/webhooks/validate-test/
+      - https://razorpay.com/docs/payments/payment-gateway/s2s-integration/test-s2s/best-practices/security/
+    scenario:
+      fault: bad-signature
+      steps:
+        - op: checkout
+        - op: authorize
+        - op: capture
+        - op: webhook
+          event: payment.captured
+          signature: invalid
+        - op: expect
+          status: pending
+          fulfillmentCount: 0
+          lastWebhookClass: 4
+        - op: webhook
+          event: payment.captured
+          signature: valid
+        - op: expect
+          status: paid
+          fulfillmentCount: 1
+          lastWebhookClass: 2
+
+  - id: webhook.idempotent-order
+    title: Fulfill once when webhooks are duplicated or out of order
+    description: >
+      Razorpay retries webhooks for 24 hours and reuses x-razorpay-event-id for a
+      replay. payment.captured can also arrive before payment.authorized. A duplicate
+      captured event must not fulfill twice, and a late authorized event must not
+      move a paid attempt backwards.
+    severity: critical
+    docs:
+      - https://razorpay.com/docs/webhooks/validate-test/
+      - https://razorpay.com/docs/webhooks/best-practices/
+      - https://razorpay.com/docs/webhooks/replay-events/
+    scenario:
+      fault: duplicate-and-out-of-order
+      steps:
+        - op: checkout
+        - op: authorize
+        - op: capture
+        - op: webhook
+          event: payment.captured
+          signature: valid
+        - op: webhook
+          event: payment.captured
+          duplicate: true
+        - op: webhook
+          event: payment.authorized
+          signature: valid
+        - op: expect
+          status: paid
+          fulfillmentCount: 1

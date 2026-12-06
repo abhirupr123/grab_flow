@@ -1,0 +1,39 @@
+name: Shipcert
+description: Run a Shipcert contract against a merchant probe that is already up.
+
+inputs:
+  contract:
+    description: Path to the contract YAML, relative to the repository root.
+    required: true
+  merchant-url:
+    description: Base URL of the merchant probe.
+    required: true
+  report-dir:
+    description: Directory for report.json, report.md, and report.html.
+    required: false
+    default: shipcert-report/ci
+
+outputs:
+  passed:
+    description: Number of rules that passed.
+    value: ${{ steps.verify.outputs.passed }}
+  failed:
+    description: Number of rules that failed.
+    value: ${{ steps.verify.outputs.failed }}
+
+runs:
+  using: composite
+  steps:
+    - id: verify
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: |
+        if [[ ! -f dist/cli.js ]]; then
+          echo "dist/cli.js is missing. Run npm ci && npm run build before this action." >&2
+          exit 2
+        fi
+        node dist/cli.js verify \
+          --contract "${{ inputs.contract }}" \
+          --merchant "${{ inputs.merchant-url }}" \
+          --report-dir "${{ inputs.report-dir }}" \
+          --github-output "$GITHUB_OUTPUT"
