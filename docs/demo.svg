@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="937" height="1294" viewBox="0 0 937 1294" role="img" aria-label="Terminal recording of npm run demo:red then npm run demo:green">
+  <rect width="937" height="1294" rx="10" fill="#0d1117"/>
+  <circle cx="20" cy="18" r="6" fill="#ff5f56"/>
+  <circle cx="40" cy="18" r="6" fill="#ffbd2e"/>
+  <circle cx="60" cy="18" r="6" fill="#27c93f"/>
+  <text x="468.5" y="23" fill="#8b949e" font-size="12" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">shipcert demo</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+<text x="16" y="52" fill="#79c0ff" font-size="13">$ npm run demo:red</text>
+<text x="16" y="70" fill="#c9d1d9" font-size="13">shipcert  razorpay.payments</text>
+<text x="16" y="88" fill="#c9d1d9" font-size="13">merchant  http://127.0.0.1:9</text>
+<text x="16" y="106" fill="#c9d1d9" font-size="13">gateway   http://127.0.0.1:9</text>
+<text x="16" y="124" fill="#c9d1d9" font-size="13"> </text>
+<text x="16" y="142" fill="#3fb950" font-size="13">PASS  receipt.unique</text>
+<text x="16" y="160" fill="#c9d1d9" font-size="13">      Use a unique receipt for every purchase attempt</text>
+<text x="16" y="178" fill="#3fb950" font-size="13">PASS  order.timeout-idempotent</text>
+<text x="16" y="196" fill="#c9d1d9" font-size="13">      Retry a timed-out order create with the same receipt</text>
+<text x="16" y="214" fill="#3fb950" font-size="13">PASS  callback.signature</text>
+<text x="16" y="232" fill="#c9d1d9" font-size="13">      Verify the checkout signature before fulfilling</text>
+<text x="16" y="250" fill="#ff7b72" font-size="13">FAIL  payment.reconcile-pending</text>
+<text x="16" y="268" fill="#c9d1d9" font-size="13">      Do not fulfill an authorized payment from the redirect alone</text>
+<text x="16" y="286" fill="#c9d1d9" font-size="13">      fault: delay-capture</text>
+<text x="16" y="304" fill="#c9d1d9" font-size="13">      status: expected "pending", got "paid"</text>
+<text x="16" y="322" fill="#c9d1d9" font-size="13">      fulfillmentCount: expected 0, got 1</text>
+<text x="16" y="340" fill="#c9d1d9" font-size="13">      reconciled: expected true, got false</text>
+<text x="16" y="358" fill="#c9d1d9" font-size="13">      gateway:</text>
+<text x="16" y="376" fill="#c9d1d9" font-size="13">        POST /v1/orders 200 receipt=att_0123456789abcdef unique_receipt order_0123456789abcdef</text>
+<text x="16" y="394" fill="#c9d1d9" font-size="13">      doc: https://razorpay.com/docs/developer-tools/integrations/standard-checkout/</text>
+<text x="16" y="412" fill="#c9d1d9" font-size="13">      doc: https://razorpay.com/docs/api/payments/fetch-with-id/</text>
+<text x="16" y="430" fill="#c9d1d9" font-size="13">      doc: https://razorpay.com/docs/webhooks/best-practices/</text>
+<text x="16" y="448" fill="#ff7b72" font-size="13">FAIL  webhook.signature</text>
+<text x="16" y="466" fill="#c9d1d9" font-size="13">      Reject a webhook whose signature does not match the raw body</text>
+<text x="16" y="484" fill="#c9d1d9" font-size="13">      fault: bad-signature</text>
+<text x="16" y="502" fill="#c9d1d9" font-size="13">      status: expected "pending", got "paid"</text>
+<text x="16" y="520" fill="#c9d1d9" font-size="13">      fulfillmentCount: expected 0, got 1</text>
+<text x="16" y="538" fill="#c9d1d9" font-size="13">      lastWebhookClass: expected 4, got 2</text>
+<text x="16" y="556" fill="#c9d1d9" font-size="13">      gateway:</text>
+<text x="16" y="574" fill="#c9d1d9" font-size="13">        POST /v1/orders 200 receipt=att_0123456789abcdef unique_receipt order_0123456789abcdef</text>
+<text x="16" y="592" fill="#c9d1d9" font-size="13">      doc: https://razorpay.com/docs/webhooks/validate-test/</text>
+<text x="16" y="610" fill="#c9d1d9" font-size="13">      doc: https://razorpay.com/docs/payments/payment-gateway/s2s-integration/test-s2s/best-practices/security/</text>
+<text x="16" y="628" fill="#ff7b72" font-size="13">FAIL  webhook.idempotent-order</text>
+<text x="16" y="646" fill="#c9d1d9" font-size="13">      Fulfill once when webhooks are duplicated or out of order</text>
+<text x="16" y="664" fill="#c9d1d9" font-size="13">      fault: duplicate-and-out-of-order</text>
+<text x="16" y="682" fill="#c9d1d9" font-size="13">      status: expected "paid", got "pending"</text>
+<text x="16" y="700" fill="#c9d1d9" font-size="13">      fulfillmentCount: expected 1, got 2</text>
+<text x="16" y="718" fill="#c9d1d9" font-size="13">      gateway:</text>
+<text x="16" y="736" fill="#c9d1d9" font-size="13">        POST /v1/orders 200 receipt=att_0123456789abcdef unique_receipt order_0123456789abcdef</text>
+<text x="16" y="754" fill="#c9d1d9" font-size="13">      doc: https://razorpay.com/docs/webhooks/validate-test/</text>
+<text x="16" y="772" fill="#c9d1d9" font-size="13">      doc: https://razorpay.com/docs/webhooks/best-practices/</text>
+<text x="16" y="790" fill="#c9d1d9" font-size="13">      doc: https://razorpay.com/docs/webhooks/replay-events/</text>
+<text x="16" y="808" fill="#c9d1d9" font-size="13"> </text>
+<text x="16" y="826" fill="#c9d1d9" font-size="13">3 passed, 3 failed</text>
+<text x="16" y="844" fill="#ffa657" font-size="13">Demo check: red, as expected. Failing rules: payment.reconcile-pending, webhook.signature, webhook.idempotent-order.</text>
+<text x="16" y="862" fill="#c9d1d9" font-size="13">Report: shipcert-report/buggy</text>
+<text x="16" y="880" fill="#c9d1d9" font-size="13"> </text>
+<text x="16" y="898" fill="#79c0ff" font-size="13">$ npm run demo:green</text>
+<text x="16" y="916" fill="#c9d1d9" font-size="13">shipcert  razorpay.payments</text>
+<text x="16" y="934" fill="#c9d1d9" font-size="13">merchant  http://127.0.0.1:9</text>
+<text x="16" y="952" fill="#c9d1d9" font-size="13">gateway   http://127.0.0.1:9</text>
+<text x="16" y="970" fill="#c9d1d9" font-size="13"> </text>
+<text x="16" y="988" fill="#3fb950" font-size="13">PASS  receipt.unique</text>
+<text x="16" y="1006" fill="#c9d1d9" font-size="13">      Use a unique receipt for every purchase attempt</text>
+<text x="16" y="1024" fill="#3fb950" font-size="13">PASS  order.timeout-idempotent</text>
+<text x="16" y="1042" fill="#c9d1d9" font-size="13">      Retry a timed-out order create with the same receipt</text>
+<text x="16" y="1060" fill="#3fb950" font-size="13">PASS  callback.signature</text>
+<text x="16" y="1078" fill="#c9d1d9" font-size="13">      Verify the checkout signature before fulfilling</text>
+<text x="16" y="1096" fill="#3fb950" font-size="13">PASS  payment.reconcile-pending</text>
+<text x="16" y="1114" fill="#c9d1d9" font-size="13">      Do not fulfill an authorized payment from the redirect alone</text>
+<text x="16" y="1132" fill="#3fb950" font-size="13">PASS  webhook.signature</text>
+<text x="16" y="1150" fill="#c9d1d9" font-size="13">      Reject a webhook whose signature does not match the raw body</text>
+<text x="16" y="1168" fill="#3fb950" font-size="13">PASS  webhook.idempotent-order</text>
+<text x="16" y="1186" fill="#c9d1d9" font-size="13">      Fulfill once when webhooks are duplicated or out of order</text>
+<text x="16" y="1204" fill="#c9d1d9" font-size="13"> </text>
+<text x="16" y="1222" fill="#c9d1d9" font-size="13">6 passed, 0 failed</text>
+<text x="16" y="1240" fill="#3fb950" font-size="13">Demo check: green. All 6 rules passed.</text>
+<text x="16" y="1258" fill="#c9d1d9" font-size="13">Report: shipcert-report/fixed</text>
+<text x="16" y="1276" fill="#c9d1d9" font-size="13"> </text>
+  </g>
+</svg>

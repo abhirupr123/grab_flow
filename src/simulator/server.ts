@@ -2,7 +2,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import type { Contract } from "../contract/schema.js";
 import { closeServer, listen } from "../http.js";
 import { newId } from "../ids.js";
-import { safeEqualText, signPayment, signWebhook, tamperHex } from "../signature.js";
+import { formatWebhookHeader, safeEqualText, signPayment, tamperHex, webhookSignature } from "../signature.js";
 import { renderTemplate } from "../template.js";
 import { errorMessage, isRecord } from "../text.js";
 
@@ -13,6 +13,7 @@ export type TranscriptEntry = {
   status: number;
   receipt?: string;
   uniqueReceipt?: boolean;
+  idempotencyKey?: string;
   orderId?: string;
   paymentId?: string;
   timedOut?: boolean;
@@ -141,6 +142,7 @@ function record(store: Store, entry: Omit<TranscriptEntry, "at">): void {
 
 function mountGateway(app: Express, contract: Contract, store: Store): void {
   app.use(express.json({ limit: "1mb" }));
+  app.use(express.urlencoded({ extended: true, limit: "1mb" }));
   app.use((req, res) => {
     if (
       req.method === contract.gateway.routes.createOrder.method &&
@@ -191,7 +193,7 @@ function mountControl(app: Express, contract: Contract, store: Store): void {
   app.post("/authorize", (req, res) => {
     const body = isRecord(req.body) ? req.body : {};
     const orderId = body.orderId;
-    const method = typeof body.method === "string" && body.method.length > 0 ? body.method : "upi";
+    const method = typeof body.method === "string" && body.method.length > 0 ? body.method : contract.defaults.method;
     if (typeof orderId !== "string") {
       res.status(400).json({ error: "orderId is required" });
       return;
@@ -209,8 +211,9 @@ function mountControl(app: Express, contract: Contract, store: Store): void {
         return;
       }
     }
+    const embedded = contract.gateway.resource === "payment-intent";
     const payment: Payment = {
-      id: newId(contract.gateway.ids.payment),
+      id: embedded ? order.id : newId(contract.gateway.ids.payment),
       orderId: order.id,
       amount: order.amount,
       currency: order.currency,
@@ -259,14 +262,19 @@ function mountControl(app: Express, contract: Contract, store: Store): void {
       res.status(409).json({ error: "order has no payment to sign" });
       return;
     }
-    let signature = signPayment(contract, order.id, payment.id);
-    if (body.tamper === true) signature = tamperHex(signature);
     const fields = contract.gateway.callback;
-    res.json({
+    const payload: Record<string, string> = {
       [fields.orderId]: order.id,
-      [fields.paymentId]: payment.id,
-      [fields.signature]: signature,
-    });
+      [fields.paymentId]:
+        contract.gateway.resource === "payment-intent" ? `${order.id}_secret_test` : payment.id,
+    };
+    if (contract.gateway.signatures.payment && fields.signature) {
+      let signature = signPayment(contract, order.id, payment.id);
+      if (body.tamper === true) signature = tamperHex(signature);
+      payload[fields.signature] = signature;
+    }
+    if (fields.claimField && fields.claimValue) payload[fields.claimField] = fields.claimValue;
+    res.json(payload);
   });
 
   app.post("/webhook-payload", (req, res) => {
@@ -285,26 +293,31 @@ function mountControl(app: Express, contract: Contract, store: Store): void {
       return;
     }
     const overlay = contract.gateway.events[event];
+    const claimedStatus = overlay?.paymentStatus ?? payment.status;
+    const claimedCaptured = overlay?.captured ?? payment.captured;
     const view = renderPayment(contract, payment, {
-      status: overlay?.paymentStatus ?? payment.status,
-      captured: overlay?.captured ?? payment.captured,
+      status: claimedStatus,
+      captured: claimedCaptured,
     });
+    const orderView = renderOrder(contract, order, { status: claimedStatus });
+    const eventId = newId(contract.gateway.ids.event);
+    const timestamp = unixNow();
     const rendered = renderTemplate(contract.gateway.templates.webhook, {
       event,
-      created_at: unixNow(),
+      event_id: eventId,
+      created_at: timestamp,
       payment: view,
+      order: orderView,
     });
     const raw = JSON.stringify(rendered);
-    let signature = signWebhook(contract, raw);
+    let signature = webhookSignature(contract, raw, timestamp);
     if (body.tamper === true) signature = tamperHex(signature);
-    const headers = contract.gateway.signatures.webhook;
-    res.json({
-      body: raw,
-      headers: {
-        [headers.signatureHeader]: signature,
-        [headers.eventIdHeader]: newId(contract.gateway.ids.event),
-      },
-    });
+    const spec = contract.gateway.signatures.webhook;
+    const headers: Record<string, string> = {
+      [spec.signatureHeader]: formatWebhookHeader(contract, signature, timestamp),
+    };
+    if (spec.eventIdHeader) headers[spec.eventIdHeader] = eventId;
+    res.json({ body: raw, headers });
   });
 
   app.get("/state", (_req, res) => {
@@ -330,8 +343,8 @@ function createOrder(req: Request, res: Response, contract: Contract, store: Sto
     sendError(res, 400, "currency: validation_failure: BAD_REQUEST_INVALID_CURRENCY.", fields.currency);
     return;
   }
-  const amount = req.body[fields.amount];
-  if (typeof amount !== "number" || !Number.isInteger(amount)) {
+  const amount = readAmount(req.body[fields.amount], contract.gateway.body === "form");
+  if (amount === undefined) {
     sendError(res, 400, "The amount must be an integer.", fields.amount);
     return;
   }
@@ -343,66 +356,49 @@ function createOrder(req: Request, res: Response, contract: Contract, store: Sto
     sendError(res, 400, description, fields.amount);
     return;
   }
-  const receipt = req.body[fields.receipt];
-  if (typeof receipt !== "string" || receipt.length === 0) {
-    sendError(res, 400, `The field ${fields.receipt} is required.`, fields.receipt);
+  const key = readIdempotencyKey(req, contract);
+  if (typeof key === "string") {
+    sendError(res, 400, key, contract.gateway.idempotency.name);
     return;
   }
-  if (receipt.length > limits.receiptMaxLength) {
-    sendError(
-      res,
-      400,
-      `${fields.receipt}: the length must be no more than ${limits.receiptMaxLength}.`,
-      fields.receipt,
-    );
-    return;
-  }
-  if (!/^[\x21-\x7E]+$/u.test(receipt)) {
-    sendError(
-      res,
-      400,
-      "The receipt: validation_failure: BAD_REQUEST_ENCODING_VALIDATION_FAILED.",
-      fields.receipt,
-    );
-    return;
-  }
-  const uniqueRaw = req.body[fields.uniqueReceipt];
-  if (uniqueRaw !== undefined && typeof uniqueRaw !== "boolean") {
-    sendError(res, 400, `${fields.uniqueReceipt} must be a boolean.`, fields.uniqueReceipt);
-    return;
-  }
-  const uniqueReceipt = uniqueRaw === true;
   const notesResult = readNotes(req.body[fields.notes]);
   if (typeof notesResult === "string") {
     sendError(res, 400, notesResult, fields.notes);
     return;
   }
 
-  const existingId = store.ordersByReceipt.get(receipt);
+  const existingId = store.ordersByReceipt.get(key.value);
   if (existingId) {
     const existing = store.orders.get(existingId);
     if (!existing) {
       sendError(res, 500, "Stored order was missing.");
       return;
     }
-    if (!uniqueReceipt) {
+    const replay = contract.gateway.idempotency.mode === "replay" || key.flagged;
+    if (!replay) {
       record(store, {
         method: "POST",
         path: req.path,
         status: 400,
-        receipt,
+        receipt: key.value,
         uniqueReceipt: false,
+        idempotencyKey: key.value,
         orderId: existing.id,
       });
-      sendError(res, 400, "Duplicate request. This request has already been processed.", fields.receipt);
+      sendError(res, 400, "Duplicate request. This request has already been processed.", contract.gateway.idempotency.name);
+      return;
+    }
+    if (existing.amount !== amount || existing.currency !== currency) {
+      sendError(res, 400, "Keys for idempotent requests can only be used with the same parameters.", contract.gateway.idempotency.name);
       return;
     }
     record(store, {
       method: "POST",
       path: req.path,
       status: 200,
-      receipt,
-      uniqueReceipt: true,
+      receipt: key.value,
+      uniqueReceipt: key.flagged ? true : undefined,
+      idempotencyKey: key.value,
       orderId: existing.id,
     });
     res.json(renderOrder(contract, existing));
@@ -412,8 +408,8 @@ function createOrder(req: Request, res: Response, contract: Contract, store: Sto
   const order: Order = {
     id: newId(contract.gateway.ids.order),
     amount,
-    currency: currency.toUpperCase(),
-    receipt,
+    currency,
+    receipt: key.value,
     notes: notesResult,
     status: contract.gateway.status.orderCreated,
     attempts: 0,
@@ -421,7 +417,7 @@ function createOrder(req: Request, res: Response, contract: Contract, store: Sto
     createdAt: unixNow(),
   };
   store.orders.set(order.id, order);
-  store.ordersByReceipt.set(receipt, order.id);
+  store.ordersByReceipt.set(key.value, order.id);
 
   if (store.timeoutOnce) {
     store.timeoutOnce = false;
@@ -429,8 +425,9 @@ function createOrder(req: Request, res: Response, contract: Contract, store: Sto
       method: "POST",
       path: req.path,
       status: 0,
-      receipt,
-      uniqueReceipt,
+      receipt: key.value,
+      uniqueReceipt: key.flagged ? true : undefined,
+      idempotencyKey: key.value,
       orderId: order.id,
       timedOut: true,
     });
@@ -442,8 +439,9 @@ function createOrder(req: Request, res: Response, contract: Contract, store: Sto
     method: "POST",
     path: req.path,
     status: 200,
-    receipt,
-    uniqueReceipt,
+    receipt: key.value,
+    uniqueReceipt: key.flagged ? true : undefined,
+    idempotencyKey: key.value,
     orderId: order.id,
   });
   res.json(renderOrder(contract, order));
@@ -456,6 +454,10 @@ function fetchPayment(
   store: Store,
   paymentId: string | undefined,
 ): void {
+  if (contract.gateway.resource === "payment-intent") {
+    fetchOrder(req, res, contract, store, paymentId, true);
+    return;
+  }
   const path = req.path;
   if (!authorized(req, contract)) {
     record(store, { method: "GET", path, status: contract.gateway.auth.failureStatus, paymentId });
@@ -484,6 +486,7 @@ function fetchOrder(
   contract: Contract,
   store: Store,
   orderId: string | undefined,
+  asIntent = false,
 ): void {
   const path = req.path;
   if (!authorized(req, contract)) {
@@ -497,17 +500,31 @@ function fetchOrder(
     sendError(res, 400, "The id provided does not exist.");
     return;
   }
-  record(store, { method: "GET", path, status: 200, orderId: order.id, receipt: order.receipt });
+  record(store, {
+    method: "GET",
+    path,
+    status: 200,
+    orderId: order.id,
+    receipt: order.receipt,
+    ...(asIntent ? { paymentId: order.id } : {}),
+  });
   res.json(renderOrder(contract, order));
 }
 
 function authorized(req: Request, contract: Contract): boolean {
   const header = req.header("authorization") ?? "";
-  const token = Buffer.from(`${contract.credentials.keyId}:${contract.credentials.keySecret}`).toString("base64");
+  const username = credential(contract, contract.gateway.auth.username);
+  const password = credential(contract, contract.gateway.auth.password);
+  const token = Buffer.from(`${username}:${password}`).toString("base64");
   return safeEqualText(`Basic ${token}`, header);
 }
 
-function renderOrder(contract: Contract, order: Order): unknown {
+function credential(contract: Contract, ref: "keyId" | "keySecret" | "empty"): string {
+  if (ref === "empty") return "";
+  return contract.credentials[ref];
+}
+
+function renderOrder(contract: Contract, order: Order, overlay?: { status: string }): unknown {
   return renderTemplate(contract.gateway.templates.order, {
     order_id: order.id,
     amount: order.amount,
@@ -515,7 +532,7 @@ function renderOrder(contract: Contract, order: Order): unknown {
     amount_due: order.amount - order.amountPaid,
     currency: order.currency,
     receipt: order.receipt,
-    order_status: order.status,
+    order_status: overlay?.status ?? order.status,
     attempts: order.attempts,
     notes: order.notes,
     created_at: order.createdAt,
@@ -546,6 +563,38 @@ function readNotes(value: unknown): Record<string, unknown> | string {
   return value;
 }
 
+function readAmount(value: unknown, coerceString: boolean): number | undefined {
+  if (typeof value === "number" && Number.isInteger(value)) return value;
+  if (coerceString && typeof value === "string" && /^-?\d+$/u.test(value)) {
+    const parsed = Number(value);
+    if (Number.isSafeInteger(parsed)) return parsed;
+  }
+  return undefined;
+}
+
+function readIdempotencyKey(req: Request, contract: Contract): { value: string; flagged: boolean } | string {
+  const spec = contract.gateway.idempotency;
+  const raw = spec.in === "header" ? req.get(spec.name) : bodyField(req, spec.name);
+  if (typeof raw !== "string" || raw.length === 0) {
+    return spec.required ? `The field ${spec.name} is required.` : { value: newId("anon_"), flagged: false };
+  }
+  if (raw.length > contract.gateway.limits.receiptMaxLength) {
+    return `${spec.name}: the length must be no more than ${contract.gateway.limits.receiptMaxLength}.`;
+  }
+  if (!/^[\x21-\x7E]+$/u.test(raw)) {
+    return `${spec.name}: validation_failure: BAD_REQUEST_ENCODING_VALIDATION_FAILED.`;
+  }
+  if (spec.mode !== "flag") return { value: raw, flagged: false };
+  const flagName = spec.flag ?? "unique_receipt";
+  const flagRaw = bodyField(req, flagName);
+  if (flagRaw !== undefined && typeof flagRaw !== "boolean") return `${flagName} must be a boolean.`;
+  return { value: raw, flagged: flagRaw === true };
+}
+
+function bodyField(req: Request, name: string): unknown {
+  return isRecord(req.body) ? req.body[name] : undefined;
+}
+
 function soleParam(params: Record<string, string>): string | undefined {
   const values = Object.values(params);
   return values.length === 1 ? values[0] : undefined;
@@ -572,6 +621,7 @@ function sendError(res: Response, status: number, description: string, field?: s
     error: {
       code: status >= 500 ? "SERVER_ERROR" : "BAD_REQUEST_ERROR",
       description,
+      message: description,
       source: "business",
       step: "payment_initiation",
       reason: "input_validation_failed",

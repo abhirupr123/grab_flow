@@ -1,12 +1,16 @@
 name: Shipcert
-description: Run a Shipcert contract against a merchant probe that is already up.
+description: Run a Shipcert integration contract against a merchant probe that is already listening.
+
+branding:
+  icon: shield
+  color: blue
 
 inputs:
   contract:
-    description: Path to the contract YAML, relative to the repository root.
+    description: Path to the contract YAML, relative to the caller repository.
     required: true
   merchant-url:
-    description: Base URL of the merchant probe.
+    description: Base URL of the merchant probe, for example http://127.0.0.1:3100.
     required: true
   report-dir:
     description: Directory for report.json, report.md, and report.html.
@@ -24,15 +28,19 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Build the Shipcert CLI when this action checkout has no dist
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        if [[ ! -f dist/cli.js ]]; then
+          npm ci
+          npm run build
+        fi
     - id: verify
       shell: bash
       working-directory: ${{ github.workspace }}
       run: |
-        if [[ ! -f dist/cli.js ]]; then
-          echo "dist/cli.js is missing. Run npm ci && npm run build before this action." >&2
-          exit 2
-        fi
-        node dist/cli.js verify \
+        node "${{ github.action_path }}/dist/cli.js" verify \
           --contract "${{ inputs.contract }}" \
           --merchant "${{ inputs.merchant-url }}" \
           --report-dir "${{ inputs.report-dir }}" \

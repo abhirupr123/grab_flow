@@ -54,7 +54,7 @@ const captureStep = z
 const callbackStep = z
   .object({
     op: z.literal("callback"),
-    signature: z.enum(["valid", "invalid"]),
+    signature: z.enum(["valid", "invalid"]).optional(),
   })
   .strict();
 
@@ -84,6 +84,7 @@ const expectStep = z
     distinctReceipts: z.number().int().positive().optional(),
     reconciled: z.boolean().optional(),
     retriedSameReceipt: z.boolean().optional(),
+    retriedSameKey: z.boolean().optional(),
     gatewayOrderIdMatches: z.boolean().optional(),
     reportedOrdersExist: z.boolean().optional(),
     lastWebhookStatus: z.number().int().optional(),
@@ -109,6 +110,7 @@ const ASSERTION_FIELDS = [
   "distinctReceipts",
   "reconciled",
   "retriedSameReceipt",
+  "retriedSameKey",
   "gatewayOrderIdMatches",
   "reportedOrdersExist",
   "lastWebhookStatus",
@@ -192,19 +194,58 @@ export const contractSchema = z
     gateway: z
       .object({
         documentedBaseUrl: z.string().url(),
+        // json keeps Razorpay's integer amounts. form also accepts Stripe's
+        // application/x-www-form-urlencoded body and integer strings.
+        body: z.enum(["json", "form"]).default("json"),
+        // order-and-payment is an order plus a separate payment.
+        // payment-intent is one object: authorize and capture change its status.
+        resource: z.enum(["order-and-payment", "payment-intent"]).default("order-and-payment"),
         auth: z
           .object({
             type: z.literal("http-basic"),
             failureStatus: z.number().int().min(400).max(599),
+            username: z.enum(["keyId", "keySecret"]).default("keyId"),
+            // empty is Stripe's curl -u sk_test_…: (username, blank password).
+            password: z.enum(["keyId", "keySecret", "empty"]).default("keySecret"),
           })
           .strict(),
+        idempotency: z
+          .object({
+            in: z.enum(["body", "header"]),
+            name: z.string().min(1),
+            mode: z.enum(["flag", "replay"]),
+            flag: z.string().min(1).optional(),
+            required: z.boolean().default(true),
+          })
+          .strict()
+          .superRefine((value, ctx) => {
+            if (value.mode === "flag" && value.flag === undefined) {
+              ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["flag"],
+                message: "flag is required when mode is flag",
+              });
+            }
+          })
+          .default({
+            in: "body",
+            name: "receipt",
+            mode: "flag",
+            flag: "unique_receipt",
+            required: true,
+          }),
         signatures: z
           .object({
-            payment: hmacSignature,
+            // Absent when the provider does not sign the browser return.
+            // Stripe tells you to retrieve the PaymentIntent instead.
+            payment: hmacSignature.optional(),
             webhook: hmacSignature
               .extend({
                 signatureHeader: z.string().min(1),
-                eventIdHeader: z.string().min(1),
+                // Header value. Default is the hex digest. Stripe is t={{timestamp}},v1={{signature}}.
+                headerTemplate: z.string().min(1).optional(),
+                // Razorpay sends the event id in a header. Stripe puts it in the JSON body.
+                eventIdHeader: z.string().min(1).optional(),
               })
               .strict(),
           })
@@ -213,7 +254,10 @@ export const contractSchema = z
           .object({
             orderId: z.string().min(1),
             paymentId: z.string().min(1),
-            signature: z.string().min(1),
+            signature: z.string().min(1).optional(),
+            // A field the redirect sets to claim success. Stripe's is redirect_status=succeeded.
+            claimField: z.string().min(1).optional(),
+            claimValue: z.string().min(1).optional(),
           })
           .strict(),
         routes: z
@@ -225,8 +269,8 @@ export const contractSchema = z
           .strict(),
         fields: z
           .object({
-            receipt: z.string().min(1),
-            uniqueReceipt: z.string().min(1),
+            receipt: z.string().min(1).optional(),
+            uniqueReceipt: z.string().min(1).optional(),
             amount: z.string().min(1),
             currency: z.string().min(1),
             notes: z.string().min(1),

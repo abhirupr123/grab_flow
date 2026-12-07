@@ -181,6 +181,7 @@ async function runRule(
           paymentId: current?.paymentId,
           orderId: current?.orderId,
           createPath: contract.gateway.routes.createOrder.path,
+          idempotencyMode: contract.gateway.idempotency.mode,
           lastWebhookStatus,
         });
         assertions.push(...checks);
@@ -230,6 +231,7 @@ function evaluateExpect(
     paymentId?: string;
     orderId?: string;
     createPath: string;
+    idempotencyMode: "flag" | "replay";
     lastWebhookStatus?: number;
   },
 ): Assertion[] {
@@ -271,7 +273,7 @@ function evaluateExpect(
     const actual = input.state.transcript.some((entry) => {
       if (entry.method !== "GET" || entry.status < 200 || entry.status >= 300) return false;
       if (input.paymentId && entry.paymentId === input.paymentId) return true;
-      return Boolean(input.orderId && entry.orderId === input.orderId && entry.path.includes("/orders/"));
+      return Boolean(input.orderId && entry.orderId === input.orderId && entry.paymentId === undefined);
     });
     checks.push({
       name: "reconciled",
@@ -280,23 +282,34 @@ function evaluateExpect(
       actual,
     });
   }
-  if (step.retriedSameReceipt !== undefined) {
+  if (step.retriedSameReceipt !== undefined || step.retriedSameKey !== undefined) {
     const creates = input.state.transcript.filter(
       (entry) => entry.method === "POST" && entry.path === input.createPath,
     );
-    const receipts = new Set(creates.map((entry) => entry.receipt));
-    const actual =
+    const keys = new Set(creates.map((entry) => entry.idempotencyKey ?? entry.receipt));
+    const sameKey =
       creates.length >= 2 &&
       creates[0]?.timedOut === true &&
       input.state.orders.length === 1 &&
-      receipts.size === 1 &&
-      creates.every((entry) => entry.uniqueReceipt === true);
-    checks.push({
-      name: "retriedSameReceipt",
-      ok: actual === step.retriedSameReceipt,
-      expected: step.retriedSameReceipt,
-      actual,
-    });
+      keys.size === 1 &&
+      [...keys][0] !== undefined &&
+      (input.idempotencyMode === "replay" || creates.every((entry) => entry.uniqueReceipt === true));
+    if (step.retriedSameReceipt !== undefined) {
+      checks.push({
+        name: "retriedSameReceipt",
+        ok: sameKey === step.retriedSameReceipt,
+        expected: step.retriedSameReceipt,
+        actual: sameKey,
+      });
+    }
+    if (step.retriedSameKey !== undefined) {
+      checks.push({
+        name: "retriedSameKey",
+        ok: sameKey === step.retriedSameKey,
+        expected: step.retriedSameKey,
+        actual: sameKey,
+      });
+    }
   }
   if (step.gatewayOrderIdMatches !== undefined) {
     const only = input.state.orders.length === 1 ? input.state.orders[0] : undefined;
