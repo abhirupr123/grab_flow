@@ -1,0 +1,11 @@
+export { compileChecklist, CompileError, extractYaml } from "./compiler/compile.js";
+export { llmFromName, type LlmClient } from "./compiler/llm.js";
+export { buildCompilePrompt } from "./compiler/prompt.js";
+export { ContractError, loadContract, parseContract } from "./contract/load.js";
+export { contractSchema, type Contract, type Rule, type Step } from "./contract/schema.js";
+export { PLANTED_BUGS, startMerchant, type MerchantMode } from "./demo/merchant.js";
+export { encodeFrame, handleMcpMessage, McpFramer, serveMcp } from "./mcp/server.js";
+export { formatHtml, formatMarkdown, formatTerminal, writeReport, type Report } from "./report/format.js";
+export { MerchantUnreachable, runContract } from "./runner/run.js";
+export { startSimulator, type Simulator } from "./simulator/server.js";
+export { VERSION } from "./version.js";

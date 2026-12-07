@@ -1,0 +1,44 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run demo:red
+      - run: npm run demo:green
+      - name: Start the fixed demo merchant
+        run: |
+          # setsid leaves the process outside this step's process group so the
+          # next step can still call it. GitHub Actions otherwise reaps the shell's children.
+          setsid node dist/demo/merchant.js --mode fixed --port 3100 > /tmp/shipcert-merchant.log 2>&1 < /dev/null &
+          for _ in $(seq 1 50); do
+            if curl -sf http://127.0.0.1:3100/health >/dev/null; then
+              exit 0
+            fi
+            sleep 0.1
+          done
+          echo "demo merchant did not start" >&2
+          cat /tmp/shipcert-merchant.log >&2
+          exit 1
+      - name: Verify with the Shipcert action
+        uses: ./.github/actions/shipcert
+        with:
+          contract: contracts/razorpay.payments.yaml
+          merchant-url: http://127.0.0.1:3100
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shipcert-report
+          path: shipcert-report/
+          if-no-files-found: ignore
