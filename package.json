@@ -1,27 +1,52 @@
 {
   "name": "shipcert",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.2.0",
   "description": "Turn a payment provider's go-live checklist into a contract and run it against a misbehaving gateway.",
   "type": "module",
   "license": "MIT",
   "author": "Abhirup Roy",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/abhirupr123/grab_flow.git"
+  },
+  "keywords": [
+    "payments",
+    "webhooks",
+    "stripe",
+    "razorpay",
+    "go-live"
+  ],
   "engines": {
     "node": ">=20"
   },
   "bin": {
     "shipcert": "./dist/cli.js"
   },
+  "files": [
+    "dist",
+    "contracts",
+    "examples",
+    "docs/demo.gif",
+    "docs/demo.svg",
+    "action.yml",
+    "README.md",
+    "LICENSE"
+  ],
   "exports": {
     ".": "./dist/index.js"
   },
   "scripts": {
+    "prepack": "npm run build",
     "build": "tsc",
     "test": "node --import tsx --test --test-force-exit --test-reporter=spec test/*.test.ts",
     "demo:red": "tsx src/demo/run.ts --mode buggy",
     "demo:green": "tsx src/demo/run.ts --mode fixed",
+    "demo:stripe:red": "tsx src/demo/run.ts --provider stripe --mode buggy",
+    "demo:stripe": "tsx src/demo/run.ts --provider stripe --mode fixed",
+    "demo:cast": "tsx src/demo/cast.ts",
     "merchant:buggy": "tsx src/demo/merchant.ts --mode buggy --port 3100",
     "merchant:fixed": "tsx src/demo/merchant.ts --mode fixed --port 3100",
+    "merchant:stripe": "tsx src/demo/stripe-merchant.ts --mode fixed --port 3101",
     "shipcert": "tsx src/cli.ts",
     "mcp": "tsx src/mcp/server.ts"
   },

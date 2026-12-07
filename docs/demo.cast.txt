@@ -1,0 +1,68 @@
+$ npm run demo:red
+shipcert  razorpay.payments
+merchant  http://127.0.0.1:9
+gateway   http://127.0.0.1:9
+
+PASS  receipt.unique
+      Use a unique receipt for every purchase attempt
+PASS  order.timeout-idempotent
+      Retry a timed-out order create with the same receipt
+PASS  callback.signature
+      Verify the checkout signature before fulfilling
+FAIL  payment.reconcile-pending
+      Do not fulfill an authorized payment from the redirect alone
+      fault: delay-capture
+      status: expected "pending", got "paid"
+      fulfillmentCount: expected 0, got 1
+      reconciled: expected true, got false
+      gateway:
+        POST /v1/orders 200 receipt=att_0123456789abcdef unique_receipt order_0123456789abcdef
+      doc: https://razorpay.com/docs/developer-tools/integrations/standard-checkout/
+      doc: https://razorpay.com/docs/api/payments/fetch-with-id/
+      doc: https://razorpay.com/docs/webhooks/best-practices/
+FAIL  webhook.signature
+      Reject a webhook whose signature does not match the raw body
+      fault: bad-signature
+      status: expected "pending", got "paid"
+      fulfillmentCount: expected 0, got 1
+      lastWebhookClass: expected 4, got 2
+      gateway:
+        POST /v1/orders 200 receipt=att_0123456789abcdef unique_receipt order_0123456789abcdef
+      doc: https://razorpay.com/docs/webhooks/validate-test/
+      doc: https://razorpay.com/docs/payments/payment-gateway/s2s-integration/test-s2s/best-practices/security/
+FAIL  webhook.idempotent-order
+      Fulfill once when webhooks are duplicated or out of order
+      fault: duplicate-and-out-of-order
+      status: expected "paid", got "pending"
+      fulfillmentCount: expected 1, got 2
+      gateway:
+        POST /v1/orders 200 receipt=att_0123456789abcdef unique_receipt order_0123456789abcdef
+      doc: https://razorpay.com/docs/webhooks/validate-test/
+      doc: https://razorpay.com/docs/webhooks/best-practices/
+      doc: https://razorpay.com/docs/webhooks/replay-events/
+
+3 passed, 3 failed
+Demo check: red, as expected. Failing rules: payment.reconcile-pending, webhook.signature, webhook.idempotent-order.
+Report: shipcert-report/buggy
+
+$ npm run demo:green
+shipcert  razorpay.payments
+merchant  http://127.0.0.1:9
+gateway   http://127.0.0.1:9
+
+PASS  receipt.unique
+      Use a unique receipt for every purchase attempt
+PASS  order.timeout-idempotent
+      Retry a timed-out order create with the same receipt
+PASS  callback.signature
+      Verify the checkout signature before fulfilling
+PASS  payment.reconcile-pending
+      Do not fulfill an authorized payment from the redirect alone
+PASS  webhook.signature
+      Reject a webhook whose signature does not match the raw body
+PASS  webhook.idempotent-order
+      Fulfill once when webhooks are duplicated or out of order
+
+6 passed, 0 failed
+Demo check: green. All 6 rules passed.
+Report: shipcert-report/fixed

@@ -4,6 +4,7 @@ export { buildCompilePrompt } from "./compiler/prompt.js";
 export { ContractError, loadContract, parseContract } from "./contract/load.js";
 export { contractSchema, type Contract, type Rule, type Step } from "./contract/schema.js";
 export { PLANTED_BUGS, startMerchant, type MerchantMode } from "./demo/merchant.js";
+export { STRIPE_PLANTED_BUGS, startStripeMerchant } from "./demo/stripe-merchant.js";
 export { encodeFrame, handleMcpMessage, McpFramer, serveMcp } from "./mcp/server.js";
 export { formatHtml, formatMarkdown, formatTerminal, writeReport, type Report } from "./report/format.js";
 export { MerchantUnreachable, runContract } from "./runner/run.js";

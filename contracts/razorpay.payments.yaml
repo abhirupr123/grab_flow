@@ -53,11 +53,24 @@ defaults:
 
 gateway:
   documentedBaseUrl: https://api.razorpay.com
+  body: json
+  resource: order-and-payment
   # Razorpay's public error pages describe authentication failure as HTTP 4xx.
   # This simulator answers 401 so a client that treats any non-2xx as failure is aligned with either page.
+  # HTTP Basic is key_id:key_secret.
   auth:
     type: http-basic
+    username: keyId
+    password: keySecret
     failureStatus: 401
+  # receipt is the idempotency key. unique_receipt: true replays the stored order.
+  # The same receipt without the flag is the documented 400.
+  idempotency:
+    in: body
+    name: receipt
+    mode: flag
+    flag: unique_receipt
+    required: true
   signatures:
     payment:
       algorithm: hmac-sha256

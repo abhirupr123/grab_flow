@@ -17,6 +17,29 @@ jobs:
       - run: npm run build
       - run: npm run demo:red
       - run: npm run demo:green
+      - run: npm run demo:stripe:red
+      - run: npm run demo:stripe
+      - run: npm run demo:cast -- --check
+      - name: Dry-run pack the CLI
+        run: |
+          npm pack --dry-run --ignore-scripts --json > /tmp/shipcert-pack.json
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const packed = JSON.parse(readFileSync("/tmp/shipcert-pack.json", "utf8"));
+            const files = packed[0].files.map((file) => file.path);
+            for (const required of ["dist/cli.js", "contracts/stripe.payment-intents.yaml", "README.md", "LICENSE"]) {
+              if (!files.includes(required)) {
+                console.error("npm pack is missing " + required);
+                process.exit(1);
+              }
+            }
+            const leaked = files.filter((file) => file.startsWith("src/") || file.startsWith("test/") || file.startsWith("node_modules/"));
+            if (leaked.length > 0) {
+              console.error("npm pack included files that should stay out: " + leaked.join(", "));
+              process.exit(1);
+            }
+            console.log("npm pack dry-run ok (" + files.length + " files)");
+          '
       - name: Start the fixed demo merchant
         run: |
           # setsid leaves the process outside this step's process group so the
@@ -32,7 +55,7 @@ jobs:
           cat /tmp/shipcert-merchant.log >&2
           exit 1
       - name: Verify with the Shipcert action
-        uses: ./.github/actions/shipcert
+        uses: ./
         with:
           contract: contracts/razorpay.payments.yaml
           merchant-url: http://127.0.0.1:3100
